@@ -94,12 +94,19 @@
       <section id="historyTab" class="tabpage hidden">
         <div class="panel">
           <div class="sectionhead">
-            <div><h2>Kayıt geçmişi</h2><p class="muted">Tüm kayıtların, en yeniden eskiye</p></div>
+            <div><h2>Kayıt geçmişi</h2><p class="muted">Ay ve iş türüne göre filtrele, toplam adet ve kazancı gör</p></div>
             <button id="refreshBtn" class="secondary small">Yenile</button>
           </div>
-          <div style="margin: 14px 0;">
+          <div style="display:flex; flex-direction:column; gap:10px; margin:14px 0 12px 0;">
+            <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+              <select id="historyMonthFilter" style="max-width:220px;">
+                <option value="all">Tüm Aylar</option>
+              </select>
+            </div>
+            <div id="historyTypeFilters" style="display:flex; gap:6px; flex-wrap:wrap;"></div>
             <input id="historySearch" type="text" placeholder="İş türü, not veya tarihe göre ara...">
           </div>
+          <div id="historySummary" style="margin-bottom:14px;"></div>
           <div id="historyRows" class="rows"></div>
         </div>
       </section>
@@ -141,5 +148,5 @@
     </div>
   </div>
 
-  <script src="app.js?v=3"></script>
+  <script src="app.js?v=4"></script>
 </body></html>
