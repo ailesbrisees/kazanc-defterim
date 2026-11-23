@@ -3,10 +3,17 @@
   const money=n=>new Intl.NumberFormat('tr-TR',{style:'currency',currency:'TRY'}).format(Number(n||0));
   const today=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`};
   const dateTR=s=>new Date(`${s}T12:00:00`).toLocaleDateString('tr-TR');
+  const monthLabelTR=ym=>{
+    if(!ym||ym==='all') return 'Tüm Aylar';
+    const [y,m]=ym.split('-').map(Number);
+    return new Date(y,(m||1)-1,15).toLocaleDateString('tr-TR',{month:'long',year:'numeric'});
+  };
   const client=window.supabase?.createClient(cfg.SUPABASE_URL,cfg.SUPABASE_PUBLISHABLE_KEY);
   let user=null,types=[],tariffs=[],earnings=[],monthlyGoal=localStorage.getItem('monthly_goal')||5000;
-  const say=(id,msg)=>$(id).textContent=msg;
-  const show=(id,on)=>$(id).classList.toggle('hidden',!on);
+  let selectedHistoryMonth=today().slice(0,7);
+  let selectedHistoryTypeIds=[];
+  const say=(id,msg)=>{const el=$(id);if(el)el.textContent=msg;};
+  const show=(id,on)=>{const el=$(id);if(el)el.classList.toggle('hidden',!on);};
   if(!client){say('authMsg','Bağlantı ayarları yüklenemedi.');return;}
   $('loginBtn').onclick=async()=>{
     try {
@@ -30,7 +37,10 @@
   function currentTariff(typeId,forDate=today()){return tariffs.filter(t=>t.work_type_id===typeId&&t.effective_from<=forDate).sort((a,b)=>b.effective_from.localeCompare(a.effective_from))[0]||null;}
   function render(){
     const opts='<option value="">İş türü seç</option>'+types.map(t=>`<option value="${t.id}">${escapeHtml(t.name)}</option>`).join('');$('entryType').innerHTML=opts;$('tariffType').innerHTML=opts;
-    $('workDate').value=today();$('tariffDate').value=today();renderStats();renderTypes();renderHistory();calc();renderTariffManagement();renderGoals();
+    $('workDate').value=today();$('tariffDate').value=today();
+    populateHistoryMonths();
+    renderHistoryTypeFilters();
+    renderStats();renderTypes();renderHistory();calc();renderTariffManagement();renderGoals();
   }
   function escapeHtml(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
   $('entryType').onchange=calc;$('quantity').oninput=calc;$('workDate').onchange=calc;
@@ -41,6 +51,7 @@
   $('tariffForm').onsubmit=async e=>{e.preventDefault();const typeId=$('tariffType').value;const {error}=await client.from('tariffs').insert({user_id:user.id,work_type_id:typeId,package_quantity:Number($('packageQty').value),package_price:Number($('packagePrice').value),effective_from:$('tariffDate').value});say('tariffMsg',error?.message||'Tarife kaydedildi. Eski kayıtların tutarı değişmedi.');if(!error){$('packageQty').value='';$('packagePrice').value='';await loadAll();}};
 
   function sum(list){return list.reduce((s,x)=>s+Number(x.total_amount),0)}
+  function sumQty(list){return list.reduce((s,x)=>s+Number(x.quantity||0),0)}
   
   function renderStats(){
     const d=today(),now=new Date();const monday=new Date(now);monday.setDate(now.getDate()-(now.getDay()+6)%7);const weekStart=`${monday.getFullYear()}-${String(monday.getMonth()+1).padStart(2,'0')}-${String(monday.getDate()).padStart(2,'0')}`;const month=d.slice(0,7);
@@ -54,37 +65,27 @@
     renderReport();
   }
   
-        function renderGoals(){
+  function renderGoals(){
     const goalNum = Number(monthlyGoal);
     const d = today(), month = d.slice(0, 7);
     
-    // Ayın toplam günü ve bugün itibarıyla kalan gün sayısı (bugün dahil)
     const now = new Date();
     const year = now.getFullYear();
     const monthIndex = now.getMonth();
-    const totalDaysInMonth = new Date(year, monthIndex + 1, 0).getDate(); // Örn: 30 veya 31
-    const currentDay = now.getDate(); // Ayın kaçıncı günü
-    const remainingDays = Math.max(1, totalDaysInMonth - currentDay + 1); // Ayın sonuna kadar kalan gün
+    const totalDaysInMonth = new Date(year, monthIndex + 1, 0).getDate();
+    const currentDay = now.getDate();
+    const remainingDays = Math.max(1, totalDaysInMonth - currentDay + 1);
 
-    // Bu ay şimdiye kadar kazanılan toplam para
     const monthTotalVal = sum(earnings.filter(x => x.work_date.startsWith(month)));
     const percentage = goalNum > 0 ? Math.min(100, Math.round((monthTotalVal / goalNum) * 100)) : 0;
     
-    // Kalan para miktarı
     const remainingMoney = Math.max(0, goalNum - monthTotalVal);
-    // Günlük kazanılması gereken para (Kalan para / Kalan gün)
     const dailyMoneyNeeded = remainingMoney / remainingDays;
 
-    // Üst özet alanları
     $('monthlyGoalText').textContent = `${money(monthTotalVal)} / ${money(goalNum)}`;
     $('goalPercentage').textContent = `%${percentage} Tamamlandı`;
     $('goalProgressBar').style.width = `${percentage}%`;
 
-    // Eğer sayfada günlük gereken para için ayrı bir alan varsa güncelleyebiliriz, 
-    // yoksa aşağıda kartın içine dinamik olarak yazdırıyoruz.
-
-    // İş türlerine göre adet bazlı kalan hesaplamaları (önceki özellik)
-    const sumQty = list => list.reduce((s, x) => s + Number(x.quantity || 0), 0);
     const monday = new Date(now);
     monday.setDate(now.getDate() - (now.getDay() + 6) % 7);
     const weekStart = `${monday.getFullYear()}-${String(monday.getMonth()+1).padStart(2,'0')}-${String(monday.getDate()).padStart(2,'0')}`;
@@ -121,7 +122,6 @@
       </div>`;
     }).join('');
 
-    // HTML içinde genel para özeti göstermek istersek goalBreakdownRows üstüne veya içine ekleyebiliriz:
     const summaryCard = `
       <div class="item" style="background: rgba(74, 222, 128, 0.05); border: 1px solid rgba(74, 222, 128, 0.2); flex-direction:column; align-items:flex-start; gap:6px; margin-bottom: 12px;">
         <div style="width:100%; display:flex; justify-content:space-between; align-items:center;">
@@ -136,10 +136,10 @@
     `;
 
     $('goalBreakdownRows').innerHTML = summaryCard + (rows || '<p class="muted">Henüz iş türü veya tarife eklenmemiş.</p>');
-        }
+  }
 
   $('reportPeriod').onchange=renderReport;
-  function renderReport(){const mode=$('reportPeriod').value,d=today(),year=d.slice(0,4),month=d.slice(0,7);let list=earnings.filter(x=>mode==='all'||(mode==='day'&&x.work_date===d)||(mode==='month'&&x.work_date.startsWith(month))||(mode==='year'&&x.work_date.startsWith(year)));if(mode==='week'){const n=new Date();n.setDate(n.getDate()-(n.getDay()+6)%7);const start=`${n.getFullYear()}-${String(n.getMonth()+1).padStart(2,'0')}-${String(n.getDate()).padStart(2,'0')}`;list=earnings.filter(x=>x.work_date>=start&&x.work_date<=d);} $('reportTotal').textContent=money(sum(list));$('reportLabel').textContent=({day:'Bugünün toplamı',week:'Bu haftanın toplamı',month:'Bu ayın toplamı',year:'Bu yılın toplamı',all:'Tüm zamanlar'})[mode];const groups={};list.forEach(x=>{const k=mode==='day'?x.work_date:mode==='week'?x.work_date:mode==='month'?x.work_date.slice(0,7):mode==='year'?x.work_date.slice(0,7):x.work_date.slice(0,7);groups[k]=(groups[k]||0)+Number(x.total_amount)});$('reportRows').innerHTML=Object.entries(groups).sort((a,b)=>b[0].localeCompare(a[0])).slice(0,12).map(([k,v])=>`<div class="item"><div><strong>${escapeHtml(k)}</strong><small>${mode==='day'||mode==='week'?'Günlük toplam':'Dönem toplamı'}</small></div><span class="amount">${money(v)}</span></div>`).join('')||'<p class="muted">Bu dönemde henüz kayıt yok.</p>';}
+  function renderReport(){const mode=$('reportPeriod').value,d=today(),year=d.slice(0,4),month=d.slice(0,7);let list=earnings.filter(x=>mode==='all'||(mode==='day'&&x.work_date===d)||(mode==='month'&&x.work_date.startsWith(month))||(mode==='year'&&x.work_date.startsWith(year)));if(mode==='week'){const n=new Date();n.setDate(n.getDate()-(n.getDay()+6)%7);const start=`${n.getFullYear()}-${String(n.getMonth()+1).padStart(2,'0')}-${String(n.getDate()).padStart(2,'0')}`;list=earnings.filter(x=>x.work_date>=start&&x.work_date<=d);} $('reportTotal').textContent=money(sum(list));$('reportLabel').textContent=({day:'Bugünün toplamı',week:'Bu haftanın toplamı',month:'Bu ayın toplamı',year:'Bu yılın toplamı',all:'Tüm zamanlar'})[mode];const groups={};list.forEach(x=>{const k=mode==='day'||mode==='week'?x.work_date:x.work_date.slice(0,7);groups[k]=(groups[k]||0)+Number(x.total_amount)});$('reportRows').innerHTML=Object.entries(groups).sort((a,b)=>b[0].localeCompare(a[0])).slice(0,12).map(([k,v])=>`<div class="item"><div><strong>${escapeHtml(k)}</strong><small>${mode==='day'||mode==='week'?'Günlük toplam':'Dönem toplamı'}</small></div><span class="amount">${money(v)}</span></div>`).join('')||'<p class="muted">Bu dönemde henüz kayıt yok.</p>';}
   
   function renderTypes(){
     const rows=types.map(t=>{
@@ -185,15 +185,111 @@
     $('tariffManagementRows').innerHTML = rows || '<p class="muted">Kayıtlı tarife bulunmuyor.</p>';
   }
 
+  function populateHistoryMonths(){
+    const sel = $('historyMonthFilter');
+    if(!sel) return;
+    const monthsSet = new Set(earnings.map(x => (x.work_date || '').slice(0,7)).filter(Boolean));
+    monthsSet.add(today().slice(0,7));
+    const sortedMonths = Array.from(monthsSet).sort((a,b) => b.localeCompare(a));
+
+    if(selectedHistoryMonth !== 'all' && !sortedMonths.includes(selectedHistoryMonth)){
+      selectedHistoryMonth = 'all';
+    }
+
+    sel.innerHTML = `<option value="all">Tüm Aylar</option>` + sortedMonths.map(ym =>
+      `<option value="${ym}">${escapeHtml(monthLabelTR(ym))}</option>`
+    ).join('');
+    sel.value = selectedHistoryMonth;
+    sel.onchange = () => {
+      selectedHistoryMonth = sel.value;
+      renderHistory();
+    };
+  }
+
+  function renderHistoryTypeFilters(){
+    const wrap = $('historyTypeFilters');
+    if(!wrap) return;
+    const validIds = new Set(types.map(t => String(t.id)));
+    selectedHistoryTypeIds = selectedHistoryTypeIds.filter(id => validIds.has(String(id)));
+
+    if(!types.length){
+      wrap.innerHTML = '';
+      return;
+    }
+
+    wrap.innerHTML = types.map(t => {
+      const idStr = String(t.id);
+      const isSelected = selectedHistoryTypeIds.includes(idStr);
+      return `<button type="button" class="secondary small ${isSelected ? 'active' : ''}" data-htype="${escapeHtml(idStr)}" style="${isSelected ? 'outline:2px solid var(--accent, #4ade80);' : 'opacity:0.8;'}">${escapeHtml(t.name)}</button>`;
+    }).join('');
+
+    wrap.querySelectorAll('button[data-htype]').forEach(btn => {
+      btn.onclick = () => {
+        const idStr = String(btn.dataset.htype);
+        if(selectedHistoryTypeIds.includes(idStr)){
+          selectedHistoryTypeIds = selectedHistoryTypeIds.filter(x => x !== idStr);
+        } else {
+          selectedHistoryTypeIds.push(idStr);
+        }
+        renderHistoryTypeFilters();
+        renderHistory();
+      };
+    });
+  }
+
+  function renderHistorySummary(filtered){
+    const box = $('historySummary');
+    if(!box) return;
+
+    const totalQty = sumQty(filtered);
+    const totalMoney = sum(filtered);
+
+    const byTypeMap = new Map();
+    filtered.forEach(x => {
+      const key = String(x.work_type_id || 'deleted');
+      const t = types.find(z => String(z.id) === key);
+      const label = t?.name || 'Silinmiş iş türü';
+      if(!byTypeMap.has(key)){
+        byTypeMap.set(key, { name: label, qty: 0, amount: 0 });
+      }
+      const entry = byTypeMap.get(key);
+      entry.qty += Number(x.quantity || 0);
+      entry.amount += Number(x.total_amount || 0);
+    });
+
+    const breakdownHtml = Array.from(byTypeMap.values())
+      .sort((a,b) => b.amount - a.amount)
+      .map(item => `<div style="display:flex; justify-content:space-between; align-items:center; font-size:0.85rem; padding:4px 0; border-top:1px solid rgba(255,255,255,0.06);">
+        <span><strong>${escapeHtml(item.name)}</strong> · ${item.qty} adet</span>
+        <span class="amount" style="font-size:0.85rem;">${money(item.amount)}</span>
+      </div>`).join('');
+
+    box.innerHTML = `<div class="item" style="flex-direction:column; align-items:stretch; gap:8px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
+        <div>
+          <strong>${escapeHtml(monthLabelTR(selectedHistoryMonth))} Özeti</strong>
+          <small style="display:block;">Toplam Adet: <strong>${totalQty}</strong></small>
+        </div>
+        <span class="amount">${money(totalMoney)}</span>
+      </div>
+      ${breakdownHtml || '<small class="muted">Seçili filtreye uygun kayıt yok.</small>'}
+    </div>`;
+  }
+
   function renderHistory(){
-    const query = ($('historySearch').value||'').toLowerCase();
+    const query = ($('historySearch').value||'').toLowerCase().trim();
     const filtered = earnings.filter(x=>{
+      if(selectedHistoryMonth !== 'all' && !(x.work_date || '').startsWith(selectedHistoryMonth)) return false;
+      if(selectedHistoryTypeIds.length > 0 && !selectedHistoryTypeIds.includes(String(x.work_type_id))) return false;
+      if(!query) return true;
       const t = types.find(z=>z.id===x.work_type_id);
       const name = (t?.name||'').toLowerCase();
       const note = (x.note||'').toLowerCase();
       const date = x.work_date;
       return name.includes(query) || note.includes(query) || date.includes(query);
     });
+
+    renderHistorySummary(filtered);
 
     $('historyRows').innerHTML = filtered.map(x=>{
       const t = types.find(z=>z.id===x.work_type_id);
