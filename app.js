@@ -1,6 +1,7 @@
 (() => {
   const cfg=window.APP_CONFIG||{}; const $=id=>document.getElementById(id);
   const money=n=>new Intl.NumberFormat('tr-TR',{style:'currency',currency:'TRY'}).format(Number(n||0));
+  const numTR=(n,d=2)=>new Intl.NumberFormat('tr-TR',{minimumFractionDigits:0,maximumFractionDigits:d}).format(Number(n||0));
   const today=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`};
   const dateTR=s=>new Date(`${s}T12:00:00`).toLocaleDateString('tr-TR');
   const monthLabelTR=ym=>{
@@ -8,8 +9,20 @@
     const [y,m]=ym.split('-').map(Number);
     return new Date(y,(m||1)-1,15).toLocaleDateString('tr-TR',{month:'long',year:'numeric'});
   };
+  const getWeekBounds=(refDateStr=today())=>{
+    const [y,m,day]=refDateStr.split('-').map(Number);
+    const base=new Date(y,(m||1)-1,day||1,12,0,0);
+    const diff=(base.getDay()+6)%7;
+    const start=new Date(base);
+    start.setDate(base.getDate()-diff);
+    const end=new Date(start);
+    end.setDate(start.getDate()+6);
+    const fmt=dt=>`${dt.getFullYear()}-${String(dt.getMonth()+1).padStart(2,'0')}-${String(dt.getDate()).padStart(2,'0')}`;
+    return {start:fmt(start),end:fmt(end)};
+  };
   const client=window.supabase?.createClient(cfg.SUPABASE_URL,cfg.SUPABASE_PUBLISHABLE_KEY);
   let user=null,types=[],tariffs=[],earnings=[],monthlyGoal=localStorage.getItem('monthly_goal')||5000;
+  let selectedHistoryRange='month';
   let selectedHistoryMonth=today().slice(0,7);
   let selectedHistoryTypeIds=[];
   const say=(id,msg)=>{const el=$(id);if(el)el.textContent=msg;};
@@ -185,7 +198,40 @@
     $('tariffManagementRows').innerHTML = rows || '<p class="muted">Kayıtlı tarife bulunmuyor.</p>';
   }
 
+  function getHistoryPeriodLabel(){
+    const d = today();
+    if(selectedHistoryRange === 'day') return `Günlük (${dateTR(d)})`;
+    if(selectedHistoryRange === 'week'){
+      const b = getWeekBounds(d);
+      return `Haftalık (${dateTR(b.start)} - ${dateTR(b.end)})`;
+    }
+    if(selectedHistoryRange === 'all') return 'Tüm Kayıtlar';
+    return monthLabelTR(selectedHistoryMonth);
+  }
+
+  function matchesHistoryDate(workDate){
+    const d = today();
+    if(selectedHistoryRange === 'day') return workDate === d;
+    if(selectedHistoryRange === 'week'){
+      const b = getWeekBounds(d);
+      return workDate >= b.start && workDate <= b.end;
+    }
+    if(selectedHistoryRange === 'all') return true;
+    return selectedHistoryMonth === 'all' || (workDate || '').startsWith(selectedHistoryMonth);
+  }
+
   function populateHistoryMonths(){
+    const modeSel = $('historyRangeMode');
+    if(modeSel){
+      modeSel.value = selectedHistoryRange;
+      modeSel.onchange = () => {
+        selectedHistoryRange = modeSel.value;
+        const mSel = $('historyMonthFilter');
+        if(mSel) mSel.disabled = selectedHistoryRange !== 'month';
+        renderHistory();
+      };
+    }
+
     const sel = $('historyMonthFilter');
     if(!sel) return;
     const monthsSet = new Set(earnings.map(x => (x.work_date || '').slice(0,7)).filter(Boolean));
@@ -200,10 +246,14 @@
       `<option value="${ym}">${escapeHtml(monthLabelTR(ym))}</option>`
     ).join('');
     sel.value = selectedHistoryMonth;
+    sel.disabled = selectedHistoryRange !== 'month';
     sel.onchange = () => {
       selectedHistoryMonth = sel.value;
       renderHistory();
     };
+
+    const exportBtn = $('exportHistoryExcelBtn');
+    if(exportBtn) exportBtn.onclick = exportFilteredHistoryToExcel;
   }
 
   function renderHistoryTypeFilters(){
@@ -237,6 +287,20 @@
     });
   }
 
+  function getFilteredHistory(){
+    const query = ($('historySearch').value||'').toLowerCase().trim();
+    return earnings.filter(x=>{
+      if(!matchesHistoryDate(x.work_date)) return false;
+      if(selectedHistoryTypeIds.length > 0 && !selectedHistoryTypeIds.includes(String(x.work_type_id))) return false;
+      if(!query) return true;
+      const t = types.find(z=>z.id===x.work_type_id);
+      const name = (t?.name||'').toLowerCase();
+      const note = (x.note||'').toLowerCase();
+      const date = x.work_date;
+      return name.includes(query) || note.includes(query) || date.includes(query);
+    });
+  }
+
   function renderHistorySummary(filtered){
     const box = $('historySummary');
     if(!box) return;
@@ -260,15 +324,15 @@
     const breakdownHtml = Array.from(byTypeMap.values())
       .sort((a,b) => b.amount - a.amount)
       .map(item => `<div style="display:flex; justify-content:space-between; align-items:center; font-size:0.85rem; padding:4px 0; border-top:1px solid rgba(255,255,255,0.06);">
-        <span><strong>${escapeHtml(item.name)}</strong> · ${item.qty} adet</span>
+        <span><strong>${escapeHtml(item.name)}</strong> · ${numTR(item.qty,2)} adet</span>
         <span class="amount" style="font-size:0.85rem;">${money(item.amount)}</span>
       </div>`).join('');
 
     box.innerHTML = `<div class="item" style="flex-direction:column; align-items:stretch; gap:8px;">
       <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
         <div>
-          <strong>${escapeHtml(monthLabelTR(selectedHistoryMonth))} Özeti</strong>
-          <small style="display:block;">Toplam Adet: <strong>${totalQty}</strong></small>
+          <strong>${escapeHtml(getHistoryPeriodLabel())} Özeti</strong>
+          <small style="display:block;">Toplam Adet: <strong>${numTR(totalQty,2)}</strong></small>
         </div>
         <span class="amount">${money(totalMoney)}</span>
       </div>
@@ -276,19 +340,113 @@
     </div>`;
   }
 
-  function renderHistory(){
-    const query = ($('historySearch').value||'').toLowerCase().trim();
-    const filtered = earnings.filter(x=>{
-      if(selectedHistoryMonth !== 'all' && !(x.work_date || '').startsWith(selectedHistoryMonth)) return false;
-      if(selectedHistoryTypeIds.length > 0 && !selectedHistoryTypeIds.includes(String(x.work_type_id))) return false;
-      if(!query) return true;
-      const t = types.find(z=>z.id===x.work_type_id);
-      const name = (t?.name||'').toLowerCase();
-      const note = (x.note||'').toLowerCase();
-      const date = x.work_date;
-      return name.includes(query) || note.includes(query) || date.includes(query);
+  function exportFilteredHistoryToExcel(){
+    const filtered = getFilteredHistory();
+    if(!filtered.length){
+      alert('Seçili filtreye uygun dışa aktarılacak kayıt bulunamadı.');
+      return;
+    }
+
+    const totalQty = sumQty(filtered);
+    const totalMoney = sum(filtered);
+    const selectedTypeNames = selectedHistoryTypeIds.length
+      ? types.filter(t => selectedHistoryTypeIds.includes(String(t.id))).map(t => t.name).join(', ')
+      : 'Tüm İş Türleri';
+
+    const byTypeMap = new Map();
+    filtered.forEach(x => {
+      const key = String(x.work_type_id || 'deleted');
+      const t = types.find(z => String(z.id) === key);
+      const label = t?.name || 'Silinmiş iş türü';
+      if(!byTypeMap.has(key)){
+        byTypeMap.set(key, { name: label, qty: 0, amount: 0 });
+      }
+      const entry = byTypeMap.get(key);
+      entry.qty += Number(x.quantity || 0);
+      entry.amount += Number(x.total_amount || 0);
     });
 
+    const subtotalRows = Array.from(byTypeMap.values())
+      .sort((a,b) => b.amount - a.amount)
+      .map(item => `<tr class="subtotal-row">
+        <td colspan="2">ARA TOPLAM · ${escapeHtml(item.name)}</td>
+        <td style="text-align:right;">${numTR(item.qty, 2)}</td>
+        <td></td>
+        <td style="text-align:right;">${numTR(item.amount, 2)} ₺</td>
+        <td></td>
+      </tr>`).join('');
+
+    const bodyRows = filtered.map(x => {
+      const t = types.find(z => String(z.id) === String(x.work_type_id));
+      const typeName = t?.name || 'Silinmiş iş türü';
+      const qty = Number(x.quantity || 0);
+      const unitRate = Number(x.unit_rate || 0);
+      const totalAmt = Number(x.total_amount || 0);
+      const note = x.note || '-';
+      return `<tr>
+        <td>${escapeHtml(dateTR(x.work_date))}</td>
+        <td>${escapeHtml(typeName)}</td>
+        <td style="text-align:right;">${numTR(qty, 2)}</td>
+        <td style="text-align:right;">${numTR(unitRate, 2)} ₺</td>
+        <td style="text-align:right;">${numTR(totalAmt, 2)} ₺</td>
+        <td>${escapeHtml(note)}</td>
+      </tr>`;
+    }).join('');
+
+    const xlsHtml = `<!doctype html>
+<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
+<head>
+  <meta charset="utf-8">
+  <style>
+    table { border-collapse: collapse; width: 100%; font-family: Arial, sans-serif; font-size: 11pt; }
+    th, td { border: 1px solid #cbd5e1; padding: 6px 8px; }
+    th { background-color: #1e293b; color: #ffffff; font-weight: bold; text-align: left; }
+    .meta { margin-bottom: 10px; font-weight: bold; }
+    .subtotal-row td { background-color: #e2e8f0; font-weight: bold; }
+    .total-row td { background-color: #cbd5e1; font-weight: bold; }
+  </style>
+</head>
+<body>
+  <div class="meta">Dönem: ${escapeHtml(getHistoryPeriodLabel())} | İş Filtresi: ${escapeHtml(selectedTypeNames)}</div>
+  <table>
+    <thead>
+      <tr>
+        <th>Tarih</th>
+        <th>İş Türü</th>
+        <th>Adet</th>
+        <th>Birim Fiyat</th>
+        <th>Toplam Kazanç</th>
+        <th>Not</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${bodyRows}
+      ${subtotalRows}
+      <tr class="total-row">
+        <td colspan="2">GENEL TOPLAM</td>
+        <td style="text-align:right;">${numTR(totalQty, 2)}</td>
+        <td></td>
+        <td style="text-align:right;">${numTR(totalMoney, 2)} ₺</td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+</body>
+</html>`;
+
+    const blob = new Blob(['\ufeff' + xlsHtml], { type: 'application/vnd.ms-excel;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `kazanc-gecmisi-${selectedHistoryRange}-${today()}.xls`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  }
+
+  function renderHistory(){
+    const filtered = getFilteredHistory();
     renderHistorySummary(filtered);
 
     $('historyRows').innerHTML = filtered.map(x=>{
