@@ -94,14 +94,21 @@
       <section id="historyTab" class="tabpage hidden">
         <div class="panel">
           <div class="sectionhead">
-            <div><h2>Kayıt geçmişi</h2><p class="muted">Ay ve iş türüne göre filtrele, toplam adet ve kazancı gör</p></div>
+            <div><h2>Kayıt geçmişi</h2><p class="muted">Tarih ve iş türüne göre filtrele, toplamı gör ve Excel indir</p></div>
             <button id="refreshBtn" class="secondary small">Yenile</button>
           </div>
           <div style="display:flex; flex-direction:column; gap:10px; margin:14px 0 12px 0;">
             <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+              <select id="historyRangeMode" style="max-width:170px;">
+                <option value="month" selected>Aylık</option>
+                <option value="week">Haftalık</option>
+                <option value="day">Günlük</option>
+                <option value="all">Tüm Kayıtlar</option>
+              </select>
               <select id="historyMonthFilter" style="max-width:220px;">
                 <option value="all">Tüm Aylar</option>
               </select>
+              <button type="button" id="exportHistoryExcelBtn" class="secondary small">Excel İndir (.xls)</button>
             </div>
             <div id="historyTypeFilters" style="display:flex; gap:6px; flex-wrap:wrap;"></div>
             <input id="historySearch" type="text" placeholder="İş türü, not veya tarihe göre ara...">
@@ -119,34 +126,4 @@
     <div class="panel" style="width:90%;max-width:450px;margin:0;">
       <h2>Kayıt Düzenle</h2>
       <form id="editEntryForm">
-        <input type="hidden" id="editEntryId">
-        <label>Adet<input id="editQuantity" type="number" min="0.01" step="0.01" required></label>
-        <label>Tarih<input id="editWorkDate" type="date" required></label>
-        <label>Not<input id="editNote" maxlength="160"></label>
-        <div class="actions" style="margin-top:14px;">
-          <button type="submit">Kaydet</button>
-          <button type="button" id="closeEditModal" class="secondary">İptal</button>
-        </div>
-      </form>
-    </div>
-  </div>
-
-  <!-- Tarife Düzenleme Modalı -->
-  <div id="editTariffModal" class="modal hidden" style="position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.7);display:flex;align-items:center;justify-content:center;z-index:999;">
-    <div class="panel" style="width:90%;max-width:450px;margin:0;">
-      <h2>Tarife Düzenle</h2>
-      <form id="editTariffForm">
-        <input type="hidden" id="editTariffId">
-        <label>Paket Adedi<input id="editPackageQty" type="number" min="0.01" step="0.01" required></label>
-        <label>Paket Ücreti (₺)<input id="editPackagePrice" type="number" min="0.01" step="0.01" required></label>
-        <label>Geçerlilik Başlangıcı<input id="editTariffDate" type="date" required></label>
-        <div class="actions" style="margin-top:14px;">
-          <button type="submit">Tarifeyi Güncelle</button>
-          <button type="button" id="closeTariffModal" class="secondary">İptal</button>
-        </div>
-      </form>
-    </div>
-  </div>
-
-  <script src="app.js?v=4"></script>
-</body></html>
+        <input type
